@@ -3,66 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tractor-Trailer Robot: tabletop simulation</title>
+<title>Tractor-Trailer Robots: trailer relay simulation</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3e8;
     font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #191919; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
   canvas:active { cursor: grabbing; }
-  .panel { position: absolute; background: rgba(255,255,255,.92); border: 1px solid #d9d9d9;
+  .panel { position: absolute; background: rgba(255,255,255,.94); border: 1px solid #d9d9d9;
     border-radius: 8px; padding: 10px 12px; }
-  #info { top: 12px; left: 12px; width: 232px; }
-  #info h1 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
-  .row { display: flex; justify-content: space-between; gap: 8px; }
-  .row span:first-child { color: #666; }
-  .row span:last-child { font-variant-numeric: tabular-nums; }
-  #gauge { position: relative; height: 8px; background: #e7e7e7; border-radius: 4px; margin: 6px 0 2px; }
-  #gauge i { position: absolute; top: -3px; width: 4px; height: 14px; margin-left: -2px; background: #191919; border-radius: 2px; }
-  #gauge b { position: absolute; left: 50%; top: 0; width: 1px; height: 8px; background: #c2c2c2; }
-  .ticks { display: flex; justify-content: space-between; color: #666; font-size: 11px; }
-  #warn { color: #b3261e; font-weight: 600; min-height: 18px; }
-  .legend { margin-top: 6px; color: #666; }
-  .sw { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  #info { top: 10px; left: 10px; width: 290px; padding: 8px 10px; }
+  #info h1 { font-size: 14px; margin: 0 0 2px; font-weight: 600; }
+  #info .sub { color: #666; margin-bottom: 2px; }
+  #clock { display: flex; justify-content: space-between; margin: 0 0 2px; font-variant-numeric: tabular-nums; }
+  #clock b { font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 500; color: #666; padding: 1px 6px 1px 0; }
+  td { padding: 1px 6px 1px 0; white-space: nowrap; }
+  td.st { width: 100%; white-space: normal; }
+  td.num, th.num { text-align: right; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
+  tr.sel td:first-child { font-weight: 700; }
+  tr.cur td { font-weight: 600; }
+  #res { top: 10px; right: 10px; width: 330px; padding: 8px 10px; }
+  #res h2 { font-size: 13px; margin: 0 0 4px; font-weight: 600; }
+  #res .note { color: #666; margin-top: 4px; }
   #ctl { bottom: 12px; left: 12px; }
   #ctl button { font: inherit; color: inherit; background: #fff; border: 1px solid #c2c2c2; border-radius: 6px;
     padding: 5px 10px; margin: 0 4px 4px 0; cursor: pointer; }
   #ctl button.on { background: #191919; color: #fff; border-color: #191919; }
-  #ctl .hint { color: #666; margin-top: 4px; max-width: 420px; }
-  #pad { bottom: 12px; right: 12px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; padding: 8px; }
-  #pad button { height: 40px; font-size: 16px; background: #fff; border: 1px solid #c2c2c2; border-radius: 6px; cursor: pointer; touch-action: none; }
-  #pad button:active { background: #e7e7e7; }
+  #ctl .hint { color: #666; margin-top: 4px; max-width: 470px; }
   #err { top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; }
+  .tag { position: absolute; transform: translate(-50%, -100%); pointer-events: none; font-weight: 600; font-size: 12px;
+    padding: 1px 6px; border-radius: 4px; color: #fff; white-space: nowrap; }
+  .ttag { position: absolute; transform: translate(-50%, -100%); pointer-events: none; font-weight: 600; font-size: 11px;
+    padding: 0 5px; border-radius: 4px; color: #191919; background: rgba(255,255,255,.85); white-space: nowrap; }
+  .zone { position: absolute; transform: translate(-50%, -50%); pointer-events: none; color: #555; font-size: 12px;
+    font-weight: 600; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="tags"></div>
 
 <div class="panel" id="info">
-  <h1>Tractor-trailer on a 1.2 × 0.8 m table</h1>
-  <div class="row"><span>Hitch angle</span><span id="phi">0.0°</span></div>
-  <div id="gauge"><b></b><i id="needle"></i></div>
-  <div class="ticks"><span>−92°</span><span>0</span><span>+92°</span></div>
-  <div class="row"><span>AS5600 reading</span><span id="cnt">0</span></div>
-  <div class="row"><span>Speed</span><span id="spd">0 mm/s</span></div>
-  <div class="row"><span>Yaw rate</span><span id="yaw">0 °/s</span></div>
-  <div class="row"><span>Mode</span><span id="mode">demo</span></div>
-  <div id="warn"></div>
-  <div class="legend"><span class="sw" style="background:#f47230"></span>tractor axle path</div>
-  <div class="legend"><span class="sw" style="background:#257de0"></span>trailer axle path</div>
+  <h1>Trailer relay between three tractors</h1>
+  <div id="clock"><span>Mode: <b id="mode"></b></span><span id="time"></span></div>
+  <table>
+    <thead><tr><th>Robot</th><th>Task</th><th class="num">Hitch</th><th>Latch</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+
+<div class="panel" id="res">
+  <h2>Same three jobs, with and without relay</h2>
+  <table>
+    <thead><tr><th></th><th class="num">All done</th><th class="num">Towing</th><th class="num">Driving empty</th></tr></thead>
+    <tbody id="resrows"></tbody>
+  </table>
+  <div class="note">All done: every trailer at its goal, every tractor parked in its own zone.</div>
 </div>
 
 <div class="panel" id="ctl">
-  <button id="bDemo" class="on">Demo</button>
-  <button id="bFollow">Follow camera</button>
+  <button id="bRelay" class="on">Relay</button>
+  <button id="bOwn">No relay</button>
   <button id="bTop">Top view</button>
-  <button id="bReset">Reset</button>
-  <div class="hint">Drive with W A S D or the arrow keys (Shift = full speed). Drag to orbit, scroll to zoom.
-    Click the view first if keys do nothing. Kinematic model, no slip; grid lines are 100 mm apart.</div>
-</div>
-
-<div class="panel" id="pad">
-  <span></span><button data-k="w" aria-label="forward">▲</button><span></span>
-  <button data-k="a" aria-label="turn left">◀</button><button data-k="s" aria-label="reverse">▼</button><button data-k="d" aria-label="turn right">▶</button>
+  <div class="hint">Manual: 1 / 2 / 3 picks a robot, W A S D drives it, Space drops its trailer or docks to the
+    nearest parked one. Drag to orbit, scroll to zoom. Kinematic model, no slip; grid lines are 100 mm apart.</div>
 </div>
 
 <div class="panel" id="err">This page needs WebGL, which is not available in this browser.</div>
@@ -70,105 +76,304 @@
 <script>
 "use strict";
 // ---------------------------------------------------------------------------
-// Parameters. Geometry is taken from the CAD model (mm); speeds from calcs.py.
+// Parameters. Robot geometry is taken from the CAD model (mm); speeds from calcs.py.
 // ---------------------------------------------------------------------------
 const P = {
   track: 71, wheelR: 20, L: 95, stopDeg: 92,
-  vMax: 430, vDrive: 220, wDrive: 2.2,      // mm/s, rad/s
-  acc: 1400, wAcc: 18,                      // mm/s^2, rad/s^2
-  tableX: 600, tableY: 400, margin: 70
+  vMax: 430, vDrive: 220, vDock: 80, vClear: 120, wDrive: 2.2,   // mm/s, rad/s
+  acc: 1400, wAcc: 18,                                           // mm/s^2, rad/s^2
+  floorX: 1500, floorY: 1000, margin: 60,
+  turnR: 220,       // radius of the rounded corners of towing paths
+  preDock: 160,     // stand-off in front of a parked kingpin before reversing onto it
+  clear: 90,        // forward travel after a drop, until the deck is clear of the coupler pad
+  latchT: 0.35,     // servo time to open or close the latch gate
+  capLat: 10,       // lateral capture of the V funnel at the deck edge (mm)
+  capAng: 30        // largest heading difference the funnel accepts (deg)
 };
-const START = { x: -200, y: -200, th: 0 };
-
-// ---------------------------------------------------------------------------
-// Kinematics: differential-drive tractor, on-axle hitch, passive trailer.
-//   x' = v cos(th), y' = v sin(th), th' = w, tht' = (v / L) sin(th - tht)
-// ---------------------------------------------------------------------------
-const s = {};
-function reset() {
-  Object.assign(s, { x: START.x, y: START.y, th: START.th, tht: START.th, v: 0, w: 0,
-    phi: 0, atStop: false, edge: false, spin: [0, 0, 0, 0] });
-  trailA.length = 0; trailB.length = 0;
-}
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const D2R = Math.PI / 180;
 
-function step(dt, vCmd, wCmd) {
-  s.v += clamp(vCmd - s.v, -P.acc * dt, P.acc * dt);
-  s.w += clamp(wCmd - s.w, -P.wAcc * dt, P.wAcc * dt);
-  let nx = s.x + s.v * Math.cos(s.th) * dt, ny = s.y + s.v * Math.sin(s.th) * dt;
-  const mx = P.tableX - P.margin, my = P.tableY - P.margin;
-  s.edge = (Math.abs(nx) > mx && Math.abs(nx) > Math.abs(s.x)) ||
-           (Math.abs(ny) > my && Math.abs(ny) > Math.abs(s.y));
-  if (s.edge) { s.v = 0; nx = s.x; ny = s.y; }
-  const v = s.v;
-  s.x = nx; s.y = ny; s.th += s.w * dt;
-  s.tht += (v / P.L) * Math.sin(s.th - s.tht) * dt;
-  let phi = wrap(s.th - s.tht);
-  const lim = P.stopDeg * Math.PI / 180;
-  s.atStop = Math.abs(phi) >= lim;
-  if (s.atStop) { phi = Math.sign(phi) * lim; s.tht = s.th - phi; }   // drawbar rests on the peg
-  s.phi = phi;
-  const b = P.track / 2, vt = v * Math.cos(phi), wt = (v / P.L) * Math.sin(phi);
-  s.spin[0] += (v - s.w * b) / P.wheelR * dt;     // tractor left
-  s.spin[1] += (v + s.w * b) / P.wheelR * dt;     // tractor right
-  s.spin[2] += (vt - wt * b) / P.wheelR * dt;     // trailer left
-  s.spin[3] += (vt + wt * b) / P.wheelR * dt;     // trailer right
+// ---------------------------------------------------------------------------
+// The floor: 3 x 2 m, three zones joined by doorways. Rectangles are [x0, x1, y0, y1].
+// ---------------------------------------------------------------------------
+const WALLS = [[-470, -430, -1000, -620], [-470, -430, -180, 180], [-470, -430, 620, 1000],   // A | B and A | C
+               [-430, -80, -20, 20], [380, 1500, -20, 20]];                                    // B | C
+const SHELVES = [[-1100, -700, -650, -50], [400, 1000, 250, 650], [400, 1000, -650, -250],
+                 [-1000, -880, 500, 620], [250, 350, 480, 600], [-250, -150, -700, -560]];   // shelves, then columns
+const OBST = [...WALLS, ...SHELVES];
+const ZONES = [{ name: "Zone A", r: [-1500, -450, -1000, 1000], lab: [-1000, 150] },
+               { name: "Zone B", r: [-450, 1500, 0, 1000], lab: [-80, 600] },
+               { name: "Zone C", r: [-450, 1500, -1000, 0], lab: [-80, -650] }];
+// Exchange bays, one at each doorway, all close to the junction of the three zones:
+// kingpin pose of the trailer waiting there, facing the doorway it will be pulled through.
+const BAY = { AB: { x: -660, y: 400, th: 0 }, AC: { x: -240, y: -400, th: 180 }, BC: { x: 150, y: 240, th: -90 } };
+// Starts (tractor and trailer together) and goals are in the far corners of the zones;
+// each tractor's parking spot is in its own zone, next to the goal it serves.
+const START = [{ x: -1250, y: -800, th: 90 }, { x: 1250, y: 850, th: 180 }, { x: 1250, y: -850, th: 180 }];
+const GOAL = [{ x: 1150, y: 350, th: -90 }, { x: 1150, y: -350, th: 90 }, { x: -1250, y: 560, th: 90 }];
+const PARK = [{ x: -1000, y: 700, th: 0 }, { x: 1320, y: 200, th: 90 }, { x: 1320, y: -200, th: -90 }];
+
+const C = { r1: [0.92, 0.47, 0.14], r2: [0.20, 0.45, 0.82], r3: [0.52, 0.36, 0.76],
+  trailer: [0.56, 0.59, 0.63], dark: [0.15, 0.15, 0.17], tyre: [0.11, 0.11, 0.12], hub: [0.62, 0.63, 0.66],
+  steel: [0.66, 0.67, 0.70], batt: [0.24, 0.43, 0.75], pcbG: [0.08, 0.43, 0.24], pcbK: [0.10, 0.10, 0.12],
+  yellow: [0.96, 0.76, 0.16], red: [0.84, 0.24, 0.20], green: [0.30, 0.66, 0.32],
+  floor: [0.95, 0.95, 0.94], grid: [0.83, 0.83, 0.83], wall: [0.50, 0.52, 0.55], shelf: [0.72, 0.64, 0.52],
+  zone: [[0.99, 0.95, 0.90], [0.92, 0.95, 0.99], [0.94, 0.98, 0.93]], bay: [0.93, 0.80, 0.30] };
+const HEX = c => "#" + c.map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+const ROBOT_DEF = [{ name: "R1", col: C.r1 }, { name: "R2", col: C.r2 }, { name: "R3", col: C.r3 }];
+const TRAILER_DEF = [{ name: "T1", cargo: C.yellow }, { name: "T2", cargo: C.red }, { name: "T3", cargo: C.green }];
+
+// ---------------------------------------------------------------------------
+// State. A tractor's pose is its drive-axle midpoint (the hitch point) and heading.
+// A trailer's pose is its kingpin and heading; while hitched the kingpin is the hitch point.
+//   x' = v cos(th), y' = v sin(th), th' = w, tht' = (v / L) sin(th - tht)
+// ---------------------------------------------------------------------------
+const R = [], T = [], EV = new Set();
+const run = { mode: "relay", t: 0, done: false, doneT: 0, hold: 0, manual: false };
+let sel = 0;
+function reset() {
+  R.length = 0; T.length = 0; EV.clear();
+  ROBOT_DEF.forEach((d, i) => { const s = START[i];
+    R.push({ id: i, name: d.name, col: d.col, x: s.x, y: s.y, th: s.th * D2R, v: 0, w: 0, trailer: i, latch: "closed",
+      edge: false, spin: [0, 0], q: [], cur: null, task: "", tow: 0, empty: 0, waitT: 0 }); });
+  TRAILER_DEF.forEach((d, j) => { const s = START[j];
+    T.push({ id: j, name: d.name, cargo: d.cargo, x: s.x, y: s.y, th: s.th * D2R, att: j, phi: 0, atStop: false, spin: [0, 0] }); });
+  run.t = 0; run.done = false; run.doneT = 0; run.hold = 0;
+}
+
+function stepRobot(r, dt, vCmd, wCmd, pose) {
+  const b = P.track / 2;
+  let v, w;
+  if (pose) {                                          // following a planned path exactly
+    v = vCmd; w = wrap(pose[2] - r.th) / dt; r.v = v; r.w = w;
+    r.x = pose[0]; r.y = pose[1]; r.th += w * dt; r.edge = false;
+  } else {
+    r.v += clamp(vCmd - r.v, -P.acc * dt, P.acc * dt);
+    r.w += clamp(wCmd - r.w, -P.wAcc * dt, P.wAcc * dt);
+    let nx = r.x + r.v * Math.cos(r.th) * dt, ny = r.y + r.v * Math.sin(r.th) * dt;
+    const mx = P.floorX - P.margin, my = P.floorY - P.margin;
+    r.edge = (Math.abs(nx) > mx && Math.abs(nx) > Math.abs(r.x)) || (Math.abs(ny) > my && Math.abs(ny) > Math.abs(r.y));
+    if (r.edge) { r.v = 0; nx = r.x; ny = r.y; }
+    v = r.v; w = r.w; r.x = nx; r.y = ny; r.th += w * dt;
+  }
+  r.spin[0] += (v - w * b) / P.wheelR * dt; r.spin[1] += (v + w * b) / P.wheelR * dt;
+  if (r.trailer === null) { r.empty += Math.abs(v) * dt; return; }
+  r.tow += Math.abs(v) * dt;
+  const t = T[r.trailer];
+  t.x = r.x; t.y = r.y;
+  t.th += (v / P.L) * Math.sin(r.th - t.th) * dt;
+  let phi = wrap(r.th - t.th);
+  const lim = P.stopDeg * D2R;
+  t.atStop = Math.abs(phi) >= lim;
+  if (t.atStop) { phi = Math.sign(phi) * lim; t.th = r.th - phi; }   // drawbar rests on the peg
+  t.phi = phi;
+  const vt = v * Math.cos(phi), wt = (v / P.L) * Math.sin(phi);
+  t.spin[0] += (vt - wt * b) / P.wheelR * dt; t.spin[1] += (vt + wt * b) / P.wheelR * dt;
+}
+
+// Coupling: the kingpin has to be inside the V funnel and the headings close enough.
+function kingpinInTractor(r, t) {
+  const dx = t.x - r.x, dy = t.y - r.y, c = Math.cos(r.th), s = Math.sin(r.th);
+  return [c * dx + s * dy, -s * dx + c * dy];
+}
+function canSeat(r, t) {
+  const [px, py] = kingpinInTractor(r, t);
+  return t.att === null && r.latch === "open" && Math.abs(px) < 3 && Math.abs(py) < P.capLat &&
+         Math.abs(wrap(r.th - t.th)) < P.capAng * D2R;
 }
 
 // ---------------------------------------------------------------------------
-// Demo: grid-style moves (forward, pivot 90 deg) around a square, then a circle.
+// Towing paths: straight lines joined by arcs of radius turnR (a polyline with rounded corners).
 // ---------------------------------------------------------------------------
-// 400 mm legs: after a 90 deg pivot the trailer needs about 385 mm of straight travel to realign
-// to within 2 deg, which is what the next same-direction pivot needs to stay off the 92 deg stop.
-const DEMO = [["fwd", 400], ["turn", 90], ["fwd", 400], ["turn", 90], ["fwd", 400], ["turn", 90],
-              ["fwd", 400], ["turn", 90], ["arc", 150, 360], ["wait", 0.8]];
-const demo = { on: true, i: 0, fresh: true, x0: 0, y0: 0, goal: 0, acc: 0, nom: 0 };
-function demoCmd(dt) {
-  const a = DEMO[demo.i];
-  if (demo.fresh) { demo.fresh = false; demo.x0 = s.x; demo.y0 = s.y; demo.acc = 0;
-    if (a[0] === "turn") demo.nom += a[1] * Math.PI / 180;      // headings are tracked nominally,
-    if (a[0] === "arc") demo.nom += a[2] * Math.PI / 180;       // so small errors do not accumulate
-    demo.goal = demo.nom; }
-  let v = 0, w = 0, done = false;
-  if (a[0] === "fwd") {
-    const rem = a[1] - Math.hypot(s.x - demo.x0, s.y - demo.y0);
-    v = clamp(6 * rem, 0, P.vDrive); done = rem < 0.1 || s.edge;
-  } else if (a[0] === "turn") {
-    const err = demo.goal - s.th;
-    w = clamp(8 * err, -P.wDrive, P.wDrive); done = Math.abs(err) < 0.001 && Math.abs(s.w) < 0.02;
-  } else if (a[0] === "arc") {
-    const rem = a[1] * (demo.goal - s.th);              // arc length still to go
-    v = clamp(6 * rem, 0, P.vDrive); w = s.v / a[1];      // yaw follows the actual speed, so the radius is exact
-    done = rem < 0.1 || s.edge;
-  } else { demo.acc += dt; done = demo.acc >= a[1]; }
-  if (done) { demo.i = (demo.i + 1) % DEMO.length; demo.fresh = true; }
-  return [v, w];
+function makePath(pts, rad) {
+  const segs = []; let cur = pts[0];
+  const line = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return { arc: false, x0: p[0], y0: p[1], ux: (q[0] - p[0]) / (l || 1), uy: (q[1] - p[1]) / (l || 1), len: l }; };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), d1 = [(b[0] - a[0]) / l1, (b[1] - a[1]) / l1];
+    if (!c) { segs.push(line(cur, b)); break; }
+    const l2 = Math.hypot(c[0] - b[0], c[1] - b[1]), d2 = [(c[0] - b[0]) / l2, (c[1] - b[1]) / l2];
+    const turn = Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]);
+    const tl = rad * Math.tan(Math.abs(turn) / 2);
+    const p1 = [b[0] - d1[0] * tl, b[1] - d1[1] * tl];
+    segs.push(line(cur, p1));
+    const sg = Math.sign(turn), cx = p1[0] - d1[1] * rad * sg, cy = p1[1] + d1[0] * rad * sg;
+    segs.push({ arc: true, cx, cy, r: rad, a0: Math.atan2(p1[1] - cy, p1[0] - cx), dA: turn, len: rad * Math.abs(turn) });
+    cur = [b[0] + d2[0] * tl, b[1] + d2[1] * tl];
+  }
+  const len = segs.reduce((s, g) => s + g.len, 0);
+  function at(s) {
+    for (const g of segs) {
+      if (s <= g.len || g === segs[segs.length - 1]) { const u = Math.min(s, g.len);
+        if (!g.arc) return [g.x0 + g.ux * u, g.y0 + g.uy * u, Math.atan2(g.uy, g.ux)];
+        const sg = Math.sign(g.dA), a = g.a0 + sg * u / g.r;
+        return [g.cx + g.r * Math.cos(a), g.cy + g.r * Math.sin(a), a + sg * Math.PI / 2]; }
+      s -= g.len;
+    }
+  }
+  return { len, at, segs };
 }
 
 // ---------------------------------------------------------------------------
-// Input
+// Task queues. A queue holds primitives, or functions that expand into primitives
+// when they are reached (so they can use the poses at that moment).
+// ---------------------------------------------------------------------------
+const INSTANT = new Set(["detach", "attach", "until", "mark", "task", "park"]);
+function ctrl(r, dt) {
+  for (let guard = 0; guard < 50; guard++) {
+    if (!r.cur) {
+      if (!r.q.length) return [0, 0];
+      const it = r.q.shift();
+      if (typeof it === "function") { r.q.unshift(...it(r)); continue; }
+      r.cur = Object.assign({ fresh: true }, it);
+    }
+    const p = r.cur;
+    if (p.fresh) { p.fresh = false; p.x0 = r.x; p.y0 = r.y; p.tAcc = 0;
+      if (p.t === "path") { p.P = makePath([[r.x, r.y], ...p.pts], P.turnR); p.s = 0; } }
+    let v = 0, w = 0, done = false, pose = null;
+    switch (p.t) {
+      case "turn": { const e = wrap(p.h - r.th); w = clamp(8 * e, -P.wDrive, P.wDrive);
+        done = Math.abs(e) < 0.0015 && Math.abs(r.w) < 0.03; break; }
+      case "fwd": { const rem = Math.abs(p.d) - Math.hypot(r.x - p.x0, r.y - p.y0);
+        v = Math.sign(p.d) * clamp(6 * rem, 0, p.v || P.vDrive); done = rem < 0.1 || r.edge; break; }
+      case "path": { const rem = p.P.len - p.s, vT = Math.min(P.vDrive, Math.max(25, 5 * rem));
+        v = r.v + clamp(vT - r.v, -P.acc * dt, P.acc * dt); p.s = Math.min(p.P.len, p.s + v * dt);
+        pose = p.P.at(p.s); done = p.P.len - p.s < 0.05; if (done) v = 0; break; }
+      case "latch": p.tAcc += dt; r.latch = p.open ? "opening" : "closing";
+        done = p.tAcc >= P.latchT; if (done) r.latch = p.open ? "open" : "closed"; break;
+      case "wait": p.tAcc += dt; done = p.tAcc >= p.s; break;
+      case "detach": { const t = T[r.trailer]; t.att = null; t.phi = 0; t.atStop = false; r.trailer = null; EV.add("P" + t.id);
+        const g = GOAL[t.id]; if (Math.hypot(t.x - g.x, t.y - g.y) < 30) EV.add("D" + t.id); done = true; break; }
+      case "attach": { const t = T[p.j];
+        if (!canSeat(r, t)) { r.q.length = 0; r.task = "dock failed"; r.cur = null; return [0, 0]; }
+        t.x = r.x; t.y = r.y; t.att = r.id; r.trailer = p.j; EV.add("A" + p.j); done = true; break; }   // the funnel centres the kingpin
+      case "until": done = p.fn(); if (!done) { r.waitT += dt; return [0, 0]; } break;
+      case "mark": EV.add(p.label); done = true; break;
+      case "task": r.task = p.s; done = true; break;
+      case "park": EV.add("H" + r.id); r.task = "parked"; done = true; break;
+    }
+    if (done) { const t = p.t; r.cur = null; if (INSTANT.has(t)) continue; }
+    return pose ? [v, 0, pose] : [v, w];
+  }
+  return [0, 0];
+}
+const goto = (x, y) => r => Math.hypot(x - r.x, y - r.y) < 1 ? [] :
+  [{ t: "turn", h: Math.atan2(y - r.y, x - r.x) }, { t: "fwd", d: Math.hypot(x - r.x, y - r.y) }];
+const route = pts => pts.map(([x, y]) => goto(x, y));                   // empty tractor: pivot at each corner
+const tow = pts => ({ t: "path", pts });                                 // with a trailer: rounded corners
+const face = deg => ({ t: "turn", h: deg * D2R });
+const task = s => ({ t: "task", s });
+const mark = label => ({ t: "mark", label });
+const waitFor = (...labels) => ({ t: "until", fn: () => labels.every(l => EV.has(l)) });
+const dock = (j, via = []) => r => { const t = T[j];
+  return [task("going to " + t.name), ...route(via), goto(t.x + P.preDock * Math.cos(t.th), t.y + P.preDock * Math.sin(t.th)),
+    { t: "turn", h: t.th }, task("docking " + t.name), { t: "latch", open: true },
+    { t: "fwd", d: -P.preDock, v: P.vDock }, { t: "attach", j }, { t: "latch", open: false }, task("towing " + t.name)]; };
+const drop = () => r => { const t = T[r.trailer];
+  const atGoal = Math.hypot(t.x - GOAL[t.id].x, t.y - GOAL[t.id].y) < 30;
+  return [task((atGoal ? "delivering " : "handing over ") + t.name), { t: "latch", open: true }, { t: "detach" },
+    { t: "fwd", d: P.clear, v: P.vClear }, { t: "latch", open: false }, mark("L" + t.id), task("free")]; };
+const park = i => [task("to parking"), ...route([[PARK[i].x, PARK[i].y]]), face(PARK[i].th), { t: "park" }];
+
+// ---------------------------------------------------------------------------
+// The two plans for the same three jobs (T1: A -> B, T2: B -> C, T3: C -> A).
+// Relay: each tractor tows its trailer to the doorway towards that trailer's goal, drops it,
+// then fetches the trailer another tractor left at its other doorway and delivers it inside
+// its own zone. No relay: each tractor tows its own trailer all the way and drives back empty.
+// Waits only order the robots where their paths meet.
+// ---------------------------------------------------------------------------
+const T1_A = [[-1250, 400], [-660, 400]];                                         // T1 in zone A
+const T1_B = [[-250, 400], [0, 760], [1150, 760], [1150, 350]];                    // T1 in zone B
+const T2_B = [[150, 850], [150, 240]];
+const T2_C = [[150, -760], [1150, -760], [1150, -350]];
+const T3_C = [[350, -850], [100, -400], [-240, -400]];
+const T3_A = [[-580, -400], [-580, -850], [-1250, -850], [-1250, 560]];
+const PLANS = {
+  relay: [
+    [task("towing T1"), tow(T1_A), drop(),
+      ...route([[-570, -400]]), mark("X0"), waitFor("P2", "X2"),
+      dock(2), tow(T3_A), drop(), ...park(0)],
+    [task("towing T2"), tow(T2_B), drop(),
+      ...route([[-300, 150]]), mark("X1"), ...route([[-300, 400]]), waitFor("P0", "X0"),
+      dock(0), tow(T1_B), drop(), ...park(1)],
+    [task("towing T3"), tow(T3_C), drop(),
+      ...route([[-330, -130]]), mark("X2"), ...route([[150, -130]]), waitFor("P1", "X1"),
+      dock(1), tow(T2_C), drop(), ...park(2)]
+  ],
+  own: [
+    [task("towing T1"), tow([...T1_A.slice(0, 1), ...T1_B]), drop(),
+      ...route([[1150, 150], [-250, 150], [-250, 400], [-1100, 400], [-1100, 700]]), ...park(0)],
+    [task("towing T2"), tow([...T2_B.slice(0, 1), ...T2_C]), drop(),
+      ...route([[1150, -150], [150, -150], [150, 150]]), ...park(1)],
+    [task("towing T3"), tow([...T3_C.slice(0, 2), ...T3_A]), drop(),
+      ...route([[-1250, 700], [-600, 700], [-600, -400], [150, -400], [150, -150], [1320, -150]]), ...park(2)]
+  ]
+};
+function load(mode) { run.mode = mode; run.manual = false; reset(); PLANS[mode].forEach((pl, i) => { R[i].q = [...pl]; }); }
+const allDone = () => [0, 1, 2].every(k => EV.has("D" + k) && EV.has("H" + k));
+
+function tick(dt) {
+  const n = 4;                                          // sub-steps keep the integration tight
+  for (let k = 0; k < n; k++) R.forEach((r, i) => {
+    const cmd = r.q.length || r.cur ? ctrl(r, dt / n) : (run.manual && i === sel ? manualCmd() : [0, 0]);
+    stepRobot(r, dt / n, cmd[0], cmd[1], cmd[2]); });
+  if (!run.manual) { if (!run.done) run.t += dt;
+    if (!run.done && allDone()) { run.done = true; run.doneT = run.t; } }
+}
+
+// Run both plans once, off screen, for the comparison table.
+const RESULTS = {};
+function measure(mode) {
+  load(mode); const dt = 1 / 60;
+  while (!run.done && run.t < 300) tick(dt);
+  RESULTS[mode] = { t: run.done ? run.doneT : NaN, tow: R.reduce((s, r) => s + r.tow, 0), empty: R.reduce((s, r) => s + r.empty, 0),
+    fails: R.filter(r => r.task === "dock failed").length };
+}
+
+// ---------------------------------------------------------------------------
+// Manual control
 // ---------------------------------------------------------------------------
 const keys = new Set();
 const KEYMAP = { arrowup: "w", arrowdown: "s", arrowleft: "a", arrowright: "d" };
-function setDemo(on) { demo.on = on; demo.i = 0; demo.fresh = true; demo.nom = s.th; document.getElementById("bDemo").classList.toggle("on", on); }
+function goManual() { if (run.manual) return; run.manual = true;
+  for (const r of R) { r.q.length = 0; r.cur = null; if (r.latch !== "closed" && r.trailer === null) r.latch = "closed";
+    r.task = r.trailer === null ? "free" : "towing " + T[r.trailer].name; }
+  setButtons(); }
+function action() {                       // drop the trailer, or dock to the nearest parked one
+  goManual(); const r = R[sel]; if (r.q.length || r.cur) return;
+  if (r.trailer !== null) { r.q = [drop()]; return; }
+  let best = null, bd = 450;
+  for (const t of T) if (t.att === null) { const d = Math.hypot(t.x - r.x, t.y - r.y); if (d < bd) { bd = d; best = t; } }
+  r.q = best ? [dock(best.id)] : [task("no parked trailer within 450 mm"), { t: "wait", s: 1.2 }, task("free")];
+}
 addEventListener("keydown", e => {
   const k = KEYMAP[e.key.toLowerCase()] || e.key.toLowerCase();
-  if ("wasd".includes(k) && k.length === 1) { keys.add(k); if (demo.on) setDemo(false); e.preventDefault(); }
+  if ("123".includes(k) && k.length === 1) { sel = +k - 1; e.preventDefault(); return; }
+  if (k === " ") { if (!e.repeat) action(); e.preventDefault(); return; }
+  if ("wasd".includes(k) && k.length === 1) { goManual(); const r = R[sel]; r.q.length = 0; r.cur = null; keys.add(k); e.preventDefault(); }
   if (e.key === "Shift") keys.add("shift");
 });
 addEventListener("keyup", e => { keys.delete(KEYMAP[e.key.toLowerCase()] || e.key.toLowerCase()); if (e.key === "Shift") keys.delete("shift"); });
 addEventListener("blur", () => keys.clear());
-for (const b of document.querySelectorAll("#pad button")) {
-  const k = b.dataset.k;
-  b.addEventListener("pointerdown", e => { keys.add(k); if (demo.on) setDemo(false); b.setPointerCapture(e.pointerId); });
-  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => keys.delete(k));
-}
 function manualCmd() {
   const vm = keys.has("shift") ? P.vMax : P.vDrive;
-  const v = (keys.has("w") ? vm : 0) - (keys.has("s") ? vm : 0);
-  const w = (keys.has("a") ? P.wDrive : 0) - (keys.has("d") ? P.wDrive : 0);
-  return [v, w];
+  return [(keys.has("w") ? vm : 0) - (keys.has("s") ? vm : 0), (keys.has("a") ? P.wDrive : 0) - (keys.has("d") ? P.wDrive : 0)];
+}
+
+// ---------------------------------------------------------------------------
+// Footprints, used by the tests to check that nothing touches. Rectangles in the body frame.
+// ---------------------------------------------------------------------------
+const FOOT = { tractor: [-22, 65, -39, 39], bed: [-120, -50, -39, 39], neck: [-52.5, 11, -11, 11] };
+function rect(f, x, y, th) { const c = Math.cos(th), s = Math.sin(th);
+  return [[f[0], f[2]], [f[1], f[2]], [f[1], f[3]], [f[0], f[3]]].map(([u, v]) => [x + c * u - s * v, y + s * u + c * v]); }
+function bodies() {
+  const out = [];
+  for (const r of R) out.push({ k: "tractor", o: r.id, poly: rect(FOOT.tractor, r.x, r.y, r.th) });
+  for (const t of T) { out.push({ k: "bed", o: t.id, poly: rect(FOOT.bed, t.x, t.y, t.th) });
+    out.push({ k: "neck", o: t.id, poly: rect(FOOT.neck, t.x, t.y, t.th) }); }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,12 +396,13 @@ function persp(fovy, asp, n, f) { const t = 1 / Math.tan(fovy / 2);
   return [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
 
 // ---------------------------------------------------------------------------
-// Mesh building (flat-shaded triangles with explicit normals)
+// Meshes (flat-shaded triangles with explicit normals)
 // ---------------------------------------------------------------------------
 class Mesh {
   constructor() { this.d = []; }
   tri(a, b, c, n, col) { for (const p of [a, b, c]) this.d.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2]); }
   quad(a, b, c, d, n, col) { this.tri(a, b, c, n, col); this.tri(a, c, d, n, col); }
+  flat(x0, x1, y0, y1, z, col) { this.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [0, 0, 1], col); return this; }
   box(x0, x1, y0, y1, z0, z1, col) {
     this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col);
     this.quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], col);
@@ -227,55 +433,71 @@ class Mesh {
     return this;
   }
 }
-const C = { orange: [0.92, 0.47, 0.14], blue: [0.18, 0.43, 0.71], dark: [0.15, 0.15, 0.17], tyre: [0.11, 0.11, 0.12],
-  hub: [0.62, 0.63, 0.66], steel: [0.66, 0.67, 0.70], batt: [0.24, 0.43, 0.75], pcbG: [0.08, 0.43, 0.24], pcbK: [0.10, 0.10, 0.12],
-  table: [0.94, 0.94, 0.93], edge: [0.80, 0.80, 0.79], grid: [0.80, 0.80, 0.80], trailA: [0.957, 0.447, 0.188], trailB: [0.145, 0.490, 0.878] };
 
 // Tractor: origin on the ground under the drive-axle midpoint, x forward, y left, z up.
-const tractor = new Mesh()
-  .box(-22, 65, -30, 30, 12, 15, C.orange)                       // chassis plate
-  .box(-22, 65, -30, 30, 34, 37, C.orange)                       // deck
-  .cylZ(-18, 24, 4, 15, 34, C.orange).cylZ(-18, -24, 4, 15, 34, C.orange)
-  .cylZ(58, 24, 4, 15, 34, C.orange).cylZ(58, -24, 4, 15, 34, C.orange)
-  .box(-6, 6, 5, 30, 15, 25, C.steel).box(-6, 6, -30, -5, 15, 25, C.steel)        // motors
-  .box(6.1, 13, 15, 27, 15, 25, C.orange).box(-13, -6.1, 15, 27, 15, 25, C.orange)
-  .box(6.1, 13, -27, -15, 15, 25, C.orange).box(-13, -6.1, -27, -15, 15, 25, C.orange)
-  .cylY(0, 20, 1.5, -32, 32, C.steel, 10)                         // motor shafts
-  .box(14.2, 49.2, -12.5, 12.5, 15, 21, C.batt)                   // battery
-  .box(49, 61, -10, 10, 3.7, 12, C.dark).cylZ(55, 0, 4.75, 0, 4, C.steel, 16)     // ball caster
-  .cylZ(0, 0, 8, 37, 43, C.orange, 24)                            // hitch socket boss
-  .cylZ(8.4, 11.2, 3, 37, 47, C.orange, 14).cylZ(8.4, -11.2, 3, 37, 47, C.orange, 14)   // stop pegs
-  .box(14.7, 35, -6.35, 6.35, 36.2, 37.8, C.pcbG)                 // motor driver
-  .box(40.2, 61.2, -8.9, 8.9, 36.2, 37.6, C.pcbK).box(54.7, 62.2, -4.5, 4.5, 37.6, 40.6, C.steel);   // MCU + USB
+function tractorMesh(col) {
+  return new Mesh()
+    .box(-22, 65, -30, 30, 12, 15, col)                            // chassis plate
+    .box(-22, 65, -30, 30, 34, 37, col)                            // deck
+    .cylZ(-18, 24, 4, 15, 34, col).cylZ(-18, -24, 4, 15, 34, col)
+    .cylZ(58, 24, 4, 15, 34, col).cylZ(58, -24, 4, 15, 34, col)
+    .box(-6, 6, 5, 30, 15, 25, C.steel).box(-6, 6, -30, -5, 15, 25, C.steel)          // motors
+    .cylY(0, 20, 1.5, -32, 32, C.steel, 10)                        // motor shafts
+    .box(14.2, 49.2, -12.5, 12.5, 15, 21, C.batt)                  // battery
+    .box(49, 61, -10, 10, 3.7, 12, C.dark).cylZ(55, 0, 4.75, 0, 4, C.steel, 16)       // ball caster
+    .box(-20, 8, 5.3, 14, 37, 43, col).box(-20, 8, -14, -5.3, 37, 43, col)            // coupler fork (slot open to the rear)
+    .box(5.3, 8, -5.3, 5.3, 37, 43, col)
+    .cylZ(8.8, 20, 3, 37, 47, col, 14).cylZ(8.8, -20, 3, 37, 47, col, 14)             // stop pegs
+    .box(14.6, 36.9, 2.2, 23.7, 33.1, 44.9, C.dark)                // latch servo, lying on its side
+    .box(14.5, 35.2, -23, -10.3, 36.2, 37.8, C.pcbG)               // motor driver
+    .box(40.2, 61.2, -8.9, 8.9, 36.2, 37.6, C.pcbK).box(54.7, 62.2, -4.5, 4.5, 37.6, 40.6, C.steel);   // MCU + USB
+}
+const gate = new Mesh().box(-8.1, -5.6, 0, 7.8, 38, 40, C.dark);   // latch finger across the slot, behind the kingpin
 
-// Trailer: origin at the hitch axis on the ground, x forward (the trailer extends to -x).
+// Trailer: origin at the kingpin on the ground, x forward (the trailer extends to -x).
 const trailer = new Mesh()
-  .box(-120, -50, -30, 30, 12, 14.5, C.blue)
-  .box(-52.5, -50, -30, 30, 14.5, 30, C.blue).box(-120, -117.5, -30, 30, 14.5, 30, C.blue)
-  .box(-117.5, -52.5, 27.5, 30, 14.5, 30, C.blue).box(-117.5, -52.5, -30, -27.5, 14.5, 30, C.blue)
-  .box(-59.5, -52.5, -5, 5, 14.5, 47, C.dark).box(-52.5, 7, -5, 5, 43, 47, C.dark)   // gooseneck
-  .cylY(-95, 20, 4, 30, 31.5, C.blue, 12).cylY(-95, 20, 4, -31.5, -30, C.blue, 12);     // axle thrust bosses
+  .box(-120, -50, -30, 30, 12, 14.5, C.trailer)
+  .box(-52.5, -50, -30, 30, 14.5, 30, C.trailer).box(-120, -117.5, -30, 30, 14.5, 30, C.trailer)
+  .box(-117.5, -52.5, 27.5, 30, 14.5, 30, C.trailer).box(-117.5, -52.5, -30, -27.5, 14.5, 30, C.trailer)
+  .box(-59.5, -52.5, -5, 5, 14.5, 47.5, C.dark).box(-52.5, 0, -5, 5, 43.5, 47.5, C.dark)    // gooseneck
+  .cylZ(0, 0, 10, 43.5, 47.5, C.dark, 24)                          // coupler pad, 0.5 mm above the fork
+  .cylY(-95, 20, 4, 30, 31.5, C.trailer, 12).cylY(-95, 20, 4, -31.5, -30, C.trailer, 12)
+  .box(-72, -60, -10, 10, 3.7, 12, C.dark).cylZ(-66, 0, 4.75, 0, 4, C.steel, 16);  // front ball caster: the trailer stands on its own
+const crate = c => new Mesh().box(-112, -58, -24, 24, 14.5, 46, c).box(-112, -58, -24, 24, 46, 47.5, c.map(v => v * 0.85));
 
 // Wheel: centred on its own axis so it can spin; a light bar on each face shows rotation.
 const wheel = new Mesh().cylY(0, 0, 20, -3.5, 3.5, C.tyre)
   .box(-15, 15, 3.5, 4.0, -3, 3, C.hub).box(-3, 3, 3.5, 4.0, -15, 15, C.hub)
   .box(-15, 15, -4.0, -3.5, -3, 3, C.hub).box(-3, 3, -4.0, -3.5, -15, 15, C.hub);
 
-const table = new Mesh().box(-P.tableX, P.tableX, -P.tableY, P.tableY, -18, 0, C.table);
-// darker rim so the table edge reads clearly
-table.box(-P.tableX, P.tableX, -P.tableY, -P.tableY + 0.01, -18, 0, C.edge);
-const grid = new Mesh();
-(function () { const h = 0.35, z = 0.3, n = [0, 0, 1];
-  for (let x = -P.tableX; x <= P.tableX; x += 100) grid.quad([x - h, -P.tableY, z], [x + h, -P.tableY, z], [x + h, P.tableY, z], [x - h, P.tableY, z], n, C.grid);
-  for (let y = -P.tableY; y <= P.tableY; y += 100) grid.quad([-P.tableX, y - h, z], [P.tableX, y - h, z], [P.tableX, y + h, z], [-P.tableX, y + h, z], n, C.grid);
+const floor = new Mesh().box(-P.floorX, P.floorX, -P.floorY, P.floorY, -18, 0, C.floor);
+const decals = new Mesh();                // drawn without depth test, top faces only, in this order
+ZONES.forEach((z, i) => decals.flat(z.r[0], z.r[1], z.r[2], z.r[3], 0.1, C.zone[i]));
+const gridM = new Mesh();
+(function () { const h = 0.4, z = 0.3, n = [0, 0, 1];
+  for (let x = -P.floorX; x <= P.floorX; x += 100) gridM.quad([x - h, -P.floorY, z], [x + h, -P.floorY, z], [x + h, P.floorY, z], [x - h, P.floorY, z], n, C.grid);
+  for (let y = -P.floorY; y <= P.floorY; y += 100) gridM.quad([-P.floorX, y - h, z], [P.floorX, y - h, z], [P.floorX, y + h, z], [-P.floorX, y + h, z], n, C.grid);
 })();
+// Markings in each pose's own frame: exchange bays, trailer goals, parking spots.
+function poseMark(m, pose, f, w, col) { const c = Math.cos(pose.th * D2R), s = Math.sin(pose.th * D2R);
+  const p = ([u, v]) => [pose.x + c * u - s * v, pose.y + s * u + c * v];
+  const seg = (a, b) => { const A = p(a), B = p(b), dx = B[0] - A[0], dy = B[1] - A[1], l = Math.hypot(dx, dy), nx = -dy / l * w / 2, ny = dx / l * w / 2;
+    m.quad([A[0] - nx, A[1] - ny, 0.5], [B[0] - nx, B[1] - ny, 0.5], [B[0] + nx, B[1] + ny, 0.5], [A[0] + nx, A[1] + ny, 0.5], [0, 0, 1], col); };
+  const [x0, x1, y0, y1] = f; seg([x0, y0], [x1, y0]); seg([x1, y0], [x1, y1]); seg([x1, y1], [x0, y1]); seg([x0, y1], [x0, y0]); }
+const marks = new Mesh();
+for (const b of Object.values(BAY)) poseMark(marks, b, [-130, 18, -48, 48], 4, C.bay);
+GOAL.forEach((g, j) => poseMark(marks, g, [-130, 18, -48, 48], 5, TRAILER_DEF[j].cargo));
+PARK.forEach((p, i) => poseMark(marks, p, [-30, 72, -46, 46], 3, ROBOT_DEF[i].col));
+const obst = new Mesh();
+for (const [x0, x1, y0, y1] of WALLS) obst.box(x0, x1, y0, y1, 0, 70, C.wall);
+for (const [x0, x1, y0, y1] of SHELVES) obst.box(x0, x1, y0, y1, 0, 80, C.shelf).box(x0 + 6, x1 - 6, y0 + 6, y1 - 6, 80, 82, C.shelf.map(v => v * 0.9));
 
 // ---------------------------------------------------------------------------
 // WebGL
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById("c");
 const gl = canvas.getContext("webgl", { antialias: true });
-let prog, loc, bufs = {};
+let loc, bufs = {};
 function initGL() {
   const vs = `attribute vec3 aP, aN, aC; uniform mat4 uVP, uM; uniform vec3 uL; uniform vec4 uFlat; varying vec3 vC;
     void main() { vec4 w = uM * vec4(aP, 1.0); vec3 n = normalize((uM * vec4(aN, 0.0)).xyz);
@@ -283,17 +505,19 @@ function initGL() {
   const fs = `precision mediump float; varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }`;
   const mk = (t, src) => { const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh);
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; };
-  prog = gl.createProgram(); gl.attachShader(prog, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, fs));
+  const prog = gl.createProgram(); gl.attachShader(prog, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
   loc = { aP: gl.getAttribLocation(prog, "aP"), aN: gl.getAttribLocation(prog, "aN"), aC: gl.getAttribLocation(prog, "aC"),
     uVP: gl.getUniformLocation(prog, "uVP"), uM: gl.getUniformLocation(prog, "uM"),
     uL: gl.getUniformLocation(prog, "uL"), uFlat: gl.getUniformLocation(prog, "uFlat") };
-  for (const [k, m] of Object.entries({ tractor, trailer, wheel, table, grid })) {
+  const meshes = { trailer, wheel, floor, decals, gridM, marks, obst, gate,
+    tr0: tractorMesh(C.r1), tr1: tractorMesh(C.r2), tr2: tractorMesh(C.r3),
+    cr0: crate(C.yellow), cr1: crate(C.red), cr2: crate(C.green) };
+  for (const [k, m] of Object.entries(meshes)) {
     bufs[k] = { b: gl.createBuffer(), n: m.d.length / 9 };
     gl.bindBuffer(gl.ARRAY_BUFFER, bufs[k].b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.d), gl.STATIC_DRAW);
   }
-  bufs.trail = { b: gl.createBuffer(), n: 0 };
   gl.enable(gl.DEPTH_TEST); gl.clearColor(0.875, 0.89, 0.91, 1);
 }
 function draw(buf, M, flat) {
@@ -304,89 +528,105 @@ function draw(buf, M, flat) {
   gl.drawArrays(gl.TRIANGLES, 0, buf.n);
 }
 
-// Paths of the two axle midpoints, drawn as thin ribbons on the table.
-const trailA = [], trailB = [];
-function pushTrail(tr, x, y) { const n = tr.length; if (!n || Math.hypot(x - tr[n - 1][0], y - tr[n - 1][1]) > 3) { tr.push([x, y]); if (n > 5000) tr.shift(); } }
-function ribbon(out, tr, col, z) { const h = 1.3, nz = [0, 0, 1];
-  for (let i = 1; i < tr.length; i++) { const a = tr[i - 1], b = tr[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
-    const px = -dy / l * h, py = dx / l * h;
-    out.quad([a[0] - px, a[1] - py, z], [b[0] - px, b[1] - py, z], [b[0] + px, b[1] + py, z], [a[0] + px, a[1] + py, z], nz, col); } }
-
 // Camera
-const cam = { az: -2.2, el: 0.62, dist: 900, follow: false, tx: 0, ty: 0 };
-let drag = null;
+const cam = { az: -Math.PI / 2, el: 1.05, dist: 3650, tx: 0, ty: 50 };
+let drag = null, VP = null;
 canvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener("pointermove", e => { if (!drag) return;
   cam.az -= (e.clientX - drag[0]) * 0.006; cam.el = clamp(cam.el + (e.clientY - drag[1]) * 0.005, 0.12, 1.55); drag = [e.clientX, e.clientY]; });
 for (const ev of ["pointerup", "pointercancel"]) canvas.addEventListener(ev, () => { drag = null; });
-canvas.addEventListener("wheel", e => { cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.001), 180, 2400); e.preventDefault(); }, { passive: false });
-document.getElementById("bDemo").onclick = () => { if (!demo.on) reset(); setDemo(!demo.on); };
-document.getElementById("bFollow").onclick = e => { cam.follow = !cam.follow; e.target.classList.toggle("on", cam.follow); if (cam.follow) cam.dist = Math.min(cam.dist, 520); };
-document.getElementById("bTop").onclick = () => { cam.el = 1.55; cam.az = -Math.PI / 2; };
-document.getElementById("bReset").onclick = () => { reset(); setDemo(false); };
+canvas.addEventListener("wheel", e => { cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.001), 400, 7000); e.preventDefault(); }, { passive: false });
+const $ = id => document.getElementById(id);
+function setButtons() { $("bRelay").classList.toggle("on", !run.manual && run.mode === "relay"); $("bOwn").classList.toggle("on", !run.manual && run.mode === "own"); }
+$("bRelay").onclick = () => { load("relay"); setButtons(); };
+$("bOwn").onclick = () => { load("own"); setButtons(); };
+$("bTop").onclick = () => { cam.el = 1.55; cam.az = -Math.PI / 2; };
 
 const LIGHT = norm([0.35, -0.45, 0.82]);
 const SHADOW = [1, 0, 0, 0, 0, 1, 0, 0, -LIGHT[0] / LIGHT[2], -LIGHT[1] / LIGHT[2], 0, 0, 0, 0, 0.15, 1];
-const SHADE = [0.74, 0.74, 0.74, 1];
+const SHADE = [0.76, 0.76, 0.76, 1];
 
 function render() {
   const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const k = cam.follow ? 0.12 : 0.08, gx = cam.follow ? s.x : 0, gy = cam.follow ? s.y : 0;
-  cam.tx += (gx - cam.tx) * k; cam.ty += (gy - cam.ty) * k;
   const tgt = [cam.tx, cam.ty, 15], ce = Math.cos(cam.el);
   const eye = [tgt[0] + cam.dist * ce * Math.cos(cam.az), tgt[1] + cam.dist * ce * Math.sin(cam.az), tgt[2] + cam.dist * Math.sin(cam.el)];
-  const VP = mul(persp(0.6, w / h, 20, 6000), lookAt(eye, tgt, [0, 0, 1]));
+  VP = mul(persp(0.6, w / h, 50, 15000), lookAt(eye, tgt, [0, 0, 1]));
   gl.uniformMatrix4fv(loc.uVP, false, new Float32Array(VP)); gl.uniform3fv(loc.uL, LIGHT);
 
-  const I = trans(0, 0, 0);
-  const Mt = mul(trans(s.x, s.y, 0), rotZ(s.th)), Mr = mul(trans(s.x, s.y, 0), rotZ(s.tht));
-  const b = P.track / 2;
-  const wheels = [mul(Mt, mul(trans(0, b, 20), rotY(s.spin[0]))), mul(Mt, mul(trans(0, -b, 20), rotY(s.spin[1]))),
-                  mul(Mr, mul(trans(-P.L, b, 20), rotY(s.spin[2]))), mul(Mr, mul(trans(-P.L, -b, 20), rotY(s.spin[3])))];
+  const I = trans(0, 0, 0), b = P.track / 2, items = [];
+  R.forEach((r, i) => { const M = mul(trans(r.x, r.y, 0), rotZ(r.th));
+    items.push([bufs["tr" + i], M], [bufs.wheel, mul(M, mul(trans(0, b, 20), rotY(r.spin[0])))], [bufs.wheel, mul(M, mul(trans(0, -b, 20), rotY(r.spin[1])))]);
+    if (r.latch === "closed") items.push([bufs.gate, M]); });
+  T.forEach((t, j) => { const M = mul(trans(t.x, t.y, 0), rotZ(t.th));
+    items.push([bufs.trailer, M], [bufs["cr" + j], M],
+      [bufs.wheel, mul(M, mul(trans(-P.L, b, 20), rotY(t.spin[0])))], [bufs.wheel, mul(M, mul(trans(-P.L, -b, 20), rotY(t.spin[1])))]); });
 
-  draw(bufs.table, I);
-  gl.disable(gl.DEPTH_TEST);                 // decals that lie on the table top
-  draw(bufs.grid, I, [C.grid[0], C.grid[1], C.grid[2], 1]);
-  draw(bufs.tractor, mul(SHADOW, Mt), SHADE); draw(bufs.trailer, mul(SHADOW, Mr), SHADE);
-  for (const W of wheels) draw(bufs.wheel, mul(SHADOW, W), SHADE);
-  const tm = new Mesh(); ribbon(tm, trailB, C.trailB, 0.5); ribbon(tm, trailA, C.trailA, 0.6);
-  if (tm.d.length) { bufs.trail.n = tm.d.length / 9; gl.bindBuffer(gl.ARRAY_BUFFER, bufs.trail.b);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tm.d), gl.DYNAMIC_DRAW);
-    draw(bufs.trail, I, [0, 0, 0, 0]); }
+  draw(bufs.floor, I);
+  gl.disable(gl.DEPTH_TEST);                 // decals that lie on the floor
+  draw(bufs.decals, I); draw(bufs.gridM, I, [C.grid[0], C.grid[1], C.grid[2], 1]); draw(bufs.marks, I);
+  draw(bufs.obst, SHADOW, SHADE);
+  for (const [buf, M] of items) draw(buf, mul(SHADOW, M), SHADE);
   gl.enable(gl.DEPTH_TEST);
-  draw(bufs.tractor, Mt); draw(bufs.trailer, Mr);
-  for (const W of wheels) draw(bufs.wheel, W);
+  draw(bufs.obst, I);
+  for (const [buf, M] of items) draw(buf, M);
+}
+
+// Screen-space labels
+const tagBox = $("tags");
+function project(x, y, z) { const c = [0, 1, 2, 3].map(k => VP[k] * x + VP[4 + k] * y + VP[8 + k] * z + VP[12 + k]);
+  return [(c[0] / c[3] + 1) / 2 * canvas.clientWidth, (1 - c[1] / c[3]) / 2 * canvas.clientHeight]; }
+const mkTag = (cls, txt, bg) => { const e = document.createElement("div"); e.className = cls; e.textContent = txt; if (bg) e.style.background = bg; tagBox.appendChild(e); return e; };
+const rTags = ROBOT_DEF.map(d => mkTag("tag", d.name, HEX(d.col)));
+const tTags = TRAILER_DEF.map(d => { const e = mkTag("ttag", d.name); e.style.borderLeft = "4px solid " + HEX(d.cargo); return e; });
+const zTags = ZONES.map(z => [mkTag("zone", z.name), z.lab]);
+const gTags = GOAL.map((g, j) => [mkTag("ttag", "goal " + TRAILER_DEF[j].name), g]);
+function labels() {
+  const at = (e, x, y, z) => { const [sx, sy] = project(x, y, z); e.style.left = sx + "px"; e.style.top = sy + "px"; };
+  R.forEach((r, i) => { at(rTags[i], r.x + 20 * Math.cos(r.th), r.y + 20 * Math.sin(r.th), 80);
+    rTags[i].style.outline = run.manual && i === sel ? "2px solid #191919" : "none"; });
+  T.forEach((t, j) => at(tTags[j], t.x - 85 * Math.cos(t.th), t.y - 85 * Math.sin(t.th), 62));
+  for (const [e, [x, y]] of zTags) at(e, x, y, 0);
+  for (const [e, g] of gTags) { const c = Math.cos(g.th * D2R), s = Math.sin(g.th * D2R);
+    at(e, g.x - 56 * c + 70 * s, g.y - 56 * s - 70 * c, 0); }
 }
 
 // ---------------------------------------------------------------------------
 // HUD + main loop
 // ---------------------------------------------------------------------------
-const $ = id => document.getElementById(id);
+$("rows").innerHTML = ROBOT_DEF.map((d, i) => `<tr id="row${i}"><td><span class="sw" style="background:${HEX(d.col)}"></span>${d.name}</td>` +
+  `<td class="st" id="st${i}"></td><td class="num" id="ph${i}"></td><td id="la${i}"></td></tr>`).join("");
+function results() {
+  const f = (m, lab) => { const r = RESULTS[m];
+    return `<tr id="res_${m}"><td>${lab}</td><td class="num">${r.t.toFixed(1)} s</td><td class="num">${(r.tow / 1000).toFixed(1)} m</td>` +
+      `<td class="num">${(r.empty / 1000).toFixed(1)} m</td></tr>`; };
+  $("resrows").innerHTML = f("relay", "Relay") + f("own", "No relay");
+}
 function hud() {
-  const deg = s.phi * 180 / Math.PI;
-  $("phi").textContent = (deg >= 0 ? "+" : "−") + Math.abs(deg).toFixed(1) + "°";
-  $("needle").style.left = (50 + 50 * clamp(deg / P.stopDeg, -1, 1)) + "%";
-  $("cnt").textContent = Math.round(((deg % 360) + 360) % 360 / 360 * 4096) % 4096 + " / 4096";
-  $("spd").textContent = Math.round(s.v) + " mm/s";
-  $("yaw").textContent = Math.round(s.w * 180 / Math.PI) + " °/s";
-  $("mode").textContent = demo.on ? "demo" : "manual";
-  $("warn").textContent = s.atStop ? "Hitch at the ±92° stop" : (s.edge ? "Table edge: drive away from it" : "");
+  $("mode").textContent = run.manual ? "manual" : run.mode === "relay" ? "relay" : "no relay";
+  $("time").textContent = run.manual ? "" : (run.done ? "all done at " + run.doneT.toFixed(1) + " s" : "t = " + run.t.toFixed(1) + " s");
+  R.forEach((r, i) => {
+    $("st" + i).textContent = r.task;
+    const t = r.trailer === null ? null : T[r.trailer], deg = t ? Math.round(t.phi / D2R) : 0;
+    $("ph" + i).textContent = t ? (deg > 0 ? "+" : deg < 0 ? "−" : "") + Math.abs(deg) + "°" : "–";
+    $("la" + i).textContent = r.latch;
+    $("row" + i).classList.toggle("sel", run.manual && i === sel);
+  });
+  for (const m of ["relay", "own"]) { const e = $("res_" + m); if (e) e.classList.toggle("cur", !run.manual && run.mode === m); }
 }
 let last = 0;
 function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
-  const n = 4;                                          // sub-steps keep the integration tight
-  for (let i = 0; i < n; i++) { const [v, w] = demo.on ? demoCmd(dt / n) : manualCmd(); step(dt / n, v, w); }
-  pushTrail(trailA, s.x, s.y);
-  pushTrail(trailB, s.x - P.L * Math.cos(s.tht), s.y - P.L * Math.sin(s.tht));
-  render(); hud(); requestAnimationFrame(frame);
+  tick(dt);
+  if (!run.manual && run.done) { run.hold += dt; if (run.hold > 4) load(run.mode); }     // loop the run
+  render(); labels(); hud(); requestAnimationFrame(frame);
 }
-reset();
-window.sim = { s, P, step, reset, cam, demo, setDemo, demoCmd };     // for the console and for tests
+measure("own"); measure("relay"); results();
+load("relay");
+window.sim = { R, T, P, EV, run, tick, load, bodies, cam, RESULTS, OBST, GOAL, BAY, PARK, makePath };   // for the console and for tests
 if (!gl) { $("err").style.display = "block"; }
-else { initGL(); requestAnimationFrame(frame); }
+else { initGL(); setButtons(); requestAnimationFrame(frame); }
 </script>
 </body>
 </html>
