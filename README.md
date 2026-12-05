@@ -51,4 +51,11 @@ Seeed XIAO ESP32C3 · Adafruit #6357 AS5600, #2201 micro servo, #1578 LiPo ·
 Ø6 × 2.5 mm diametric magnet. Their CAD models (`vendor/`) come from Pololu,
 Seeed Studio and Adafruit.
 
+## References
+
+- J.-P. Laumond, "Controllability of a multibody mobile robot," *IEEE Trans. Robotics and Automation*, 9(6), 1993. (tractor–trailer kinematics)
+- R. Stern et al., "Multi-Agent Pathfinding: Definitions, Variants, and Benchmarks," *SoCS*, 2019.
+- H. Ma, J. Li, T. K. S. Kumar, S. Koenig, "Lifelong Multi-Agent Path Finding for Online Pickup and Delivery Tasks," *AAMAS*, 2017.
+- B. Coltin, M. Veloso, "Online Pickup and Delivery Planning with Transfers for Mobile Robots," *ICRA*, 2014. (handing loads between robots)
+
 Designed by Dachuan Liu.
