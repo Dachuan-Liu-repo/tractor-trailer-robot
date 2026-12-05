@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tractor-Trailer Robot: tabletop simulation</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3e8;
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #191919; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .panel { position: absolute; background: rgba(255,255,255,.92); border: 1px solid #d9d9d9;
+    border-radius: 8px; padding: 10px 12px; }
+  #info { top: 12px; left: 12px; width: 232px; }
+  #info h1 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  .row span:first-child { color: #666; }
+  .row span:last-child { font-variant-numeric: tabular-nums; }
+  #gauge { position: relative; height: 8px; background: #e7e7e7; border-radius: 4px; margin: 6px 0 2px; }
+  #gauge i { position: absolute; top: -3px; width: 4px; height: 14px; margin-left: -2px; background: #191919; border-radius: 2px; }
+  #gauge b { position: absolute; left: 50%; top: 0; width: 1px; height: 8px; background: #c2c2c2; }
+  .ticks { display: flex; justify-content: space-between; color: #666; font-size: 11px; }
+  #warn { color: #b3261e; font-weight: 600; min-height: 18px; }
+  .legend { margin-top: 6px; color: #666; }
+  .sw { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  #ctl { bottom: 12px; left: 12px; }
+  #ctl button { font: inherit; color: inherit; background: #fff; border: 1px solid #c2c2c2; border-radius: 6px;
+    padding: 5px 10px; margin: 0 4px 4px 0; cursor: pointer; }
+  #ctl button.on { background: #191919; color: #fff; border-color: #191919; }
+  #ctl .hint { color: #666; margin-top: 4px; max-width: 420px; }
+  #pad { bottom: 12px; right: 12px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; padding: 8px; }
+  #pad button { height: 40px; font-size: 16px; background: #fff; border: 1px solid #c2c2c2; border-radius: 6px; cursor: pointer; touch-action: none; }
+  #pad button:active { background: #e7e7e7; }
+  #err { top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="panel" id="info">
+  <h1>Tractor-trailer on a 1.2 × 0.8 m table</h1>
+  <div class="row"><span>Hitch angle</span><span id="phi">0.0°</span></div>
+  <div id="gauge"><b></b><i id="needle"></i></div>
+  <div class="ticks"><span>−92°</span><span>0</span><span>+92°</span></div>
+  <div class="row"><span>AS5600 reading</span><span id="cnt">0</span></div>
+  <div class="row"><span>Speed</span><span id="spd">0 mm/s</span></div>
+  <div class="row"><span>Yaw rate</span><span id="yaw">0 °/s</span></div>
+  <div class="row"><span>Mode</span><span id="mode">demo</span></div>
+  <div id="warn"></div>
+  <div class="legend"><span class="sw" style="background:#f47230"></span>tractor axle path</div>
+  <div class="legend"><span class="sw" style="background:#257de0"></span>trailer axle path</div>
+</div>
+
+<div class="panel" id="ctl">
+  <button id="bDemo" class="on">Demo</button>
+  <button id="bFollow">Follow camera</button>
+  <button id="bTop">Top view</button>
+  <button id="bReset">Reset</button>
+  <div class="hint">Drive with W A S D or the arrow keys (Shift = full speed). Drag to orbit, scroll to zoom.
+    Click the view first if keys do nothing. Kinematic model, no slip; grid lines are 100 mm apart.</div>
+</div>
+
+<div class="panel" id="pad">
+  <span></span><button data-k="w" aria-label="forward">▲</button><span></span>
+  <button data-k="a" aria-label="turn left">◀</button><button data-k="s" aria-label="reverse">▼</button><button data-k="d" aria-label="turn right">▶</button>
+</div>
+
+<div class="panel" id="err">This page needs WebGL, which is not available in this browser.</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Parameters. Geometry is taken from the CAD model (mm); speeds from calcs.py.
+// ---------------------------------------------------------------------------
+const P = {
+  track: 71, wheelR: 20, L: 95, stopDeg: 92,
+  vMax: 430, vDrive: 220, wDrive: 2.2,      // mm/s, rad/s
+  acc: 1400, wAcc: 18,                      // mm/s^2, rad/s^2
+  tableX: 600, tableY: 400, margin: 70
+};
+const START = { x: -200, y: -200, th: 0 };
+
+// ---------------------------------------------------------------------------
+// Kinematics: differential-drive tractor, on-axle hitch, passive trailer.
+//   x' = v cos(th), y' = v sin(th), th' = w, tht' = (v / L) sin(th - tht)
+// ---------------------------------------------------------------------------
+const s = {};
+function reset() {
+  Object.assign(s, { x: START.x, y: START.y, th: START.th, tht: START.th, v: 0, w: 0,
+    phi: 0, atStop: false, edge: false, spin: [0, 0, 0, 0] });
+  trailA.length = 0; trailB.length = 0;
+}
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+function step(dt, vCmd, wCmd) {
+  s.v += clamp(vCmd - s.v, -P.acc * dt, P.acc * dt);
+  s.w += clamp(wCmd - s.w, -P.wAcc * dt, P.wAcc * dt);
+  let nx = s.x + s.v * Math.cos(s.th) * dt, ny = s.y + s.v * Math.sin(s.th) * dt;
+  const mx = P.tableX - P.margin, my = P.tableY - P.margin;
+  s.edge = (Math.abs(nx) > mx && Math.abs(nx) > Math.abs(s.x)) ||
+           (Math.abs(ny) > my && Math.abs(ny) > Math.abs(s.y));
+  if (s.edge) { s.v = 0; nx = s.x; ny = s.y; }
+  const v = s.v;
+  s.x = nx; s.y = ny; s.th += s.w * dt;
+  s.tht += (v / P.L) * Math.sin(s.th - s.tht) * dt;
+  let phi = wrap(s.th - s.tht);
+  const lim = P.stopDeg * Math.PI / 180;
+  s.atStop = Math.abs(phi) >= lim;
+  if (s.atStop) { phi = Math.sign(phi) * lim; s.tht = s.th - phi; }   // drawbar rests on the peg
+  s.phi = phi;
+  const b = P.track / 2, vt = v * Math.cos(phi), wt = (v / P.L) * Math.sin(phi);
+  s.spin[0] += (v - s.w * b) / P.wheelR * dt;     // tractor left
+  s.spin[1] += (v + s.w * b) / P.wheelR * dt;     // tractor right
+  s.spin[2] += (vt - wt * b) / P.wheelR * dt;     // trailer left
+  s.spin[3] += (vt + wt * b) / P.wheelR * dt;     // trailer right
+}
+
+// ---------------------------------------------------------------------------
+// Demo: grid-style moves (forward, pivot 90 deg) around a square, then a circle.
+// ---------------------------------------------------------------------------
+// 400 mm legs: after a 90 deg pivot the trailer needs about 385 mm of straight travel to realign
+// to within 2 deg, which is what the next same-direction pivot needs to stay off the 92 deg stop.
+const DEMO = [["fwd", 400], ["turn", 90], ["fwd", 400], ["turn", 90], ["fwd", 400], ["turn", 90],
+              ["fwd", 400], ["turn", 90], ["arc", 150, 360], ["wait", 0.8]];
+const demo = { on: true, i: 0, fresh: true, x0: 0, y0: 0, goal: 0, acc: 0, nom: 0 };
+function demoCmd(dt) {
+  const a = DEMO[demo.i];
+  if (demo.fresh) { demo.fresh = false; demo.x0 = s.x; demo.y0 = s.y; demo.acc = 0;
+    if (a[0] === "turn") demo.nom += a[1] * Math.PI / 180;      // headings are tracked nominally,
+    if (a[0] === "arc") demo.nom += a[2] * Math.PI / 180;       // so small errors do not accumulate
+    demo.goal = demo.nom; }
+  let v = 0, w = 0, done = false;
+  if (a[0] === "fwd") {
+    const rem = a[1] - Math.hypot(s.x - demo.x0, s.y - demo.y0);
+    v = clamp(6 * rem, 0, P.vDrive); done = rem < 0.1 || s.edge;
+  } else if (a[0] === "turn") {
+    const err = demo.goal - s.th;
+    w = clamp(8 * err, -P.wDrive, P.wDrive); done = Math.abs(err) < 0.001 && Math.abs(s.w) < 0.02;
+  } else if (a[0] === "arc") {
+    const rem = a[1] * (demo.goal - s.th);              // arc length still to go
+    v = clamp(6 * rem, 0, P.vDrive); w = s.v / a[1];      // yaw follows the actual speed, so the radius is exact
+    done = rem < 0.1 || s.edge;
+  } else { demo.acc += dt; done = demo.acc >= a[1]; }
+  if (done) { demo.i = (demo.i + 1) % DEMO.length; demo.fresh = true; }
+  return [v, w];
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+const keys = new Set();
+const KEYMAP = { arrowup: "w", arrowdown: "s", arrowleft: "a", arrowright: "d" };
+function setDemo(on) { demo.on = on; demo.i = 0; demo.fresh = true; demo.nom = s.th; document.getElementById("bDemo").classList.toggle("on", on); }
+addEventListener("keydown", e => {
+  const k = KEYMAP[e.key.toLowerCase()] || e.key.toLowerCase();
+  if ("wasd".includes(k) && k.length === 1) { keys.add(k); if (demo.on) setDemo(false); e.preventDefault(); }
+  if (e.key === "Shift") keys.add("shift");
+});
+addEventListener("keyup", e => { keys.delete(KEYMAP[e.key.toLowerCase()] || e.key.toLowerCase()); if (e.key === "Shift") keys.delete("shift"); });
+addEventListener("blur", () => keys.clear());
+for (const b of document.querySelectorAll("#pad button")) {
+  const k = b.dataset.k;
+  b.addEventListener("pointerdown", e => { keys.add(k); if (demo.on) setDemo(false); b.setPointerCapture(e.pointerId); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => keys.delete(k));
+}
+function manualCmd() {
+  const vm = keys.has("shift") ? P.vMax : P.vDrive;
+  const v = (keys.has("w") ? vm : 0) - (keys.has("s") ? vm : 0);
+  const w = (keys.has("a") ? P.wDrive : 0) - (keys.has("d") ? P.wDrive : 0);
+  return [v, w];
+}
+
+// ---------------------------------------------------------------------------
+// Minimal matrix helpers (column-major 4x4)
+// ---------------------------------------------------------------------------
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+function mul(a, b) { const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+    o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return o; }
+const trans = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+const rotZ = a => { const c = Math.cos(a), n = Math.sin(a); return [c, n, 0, 0, -n, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; };
+const rotY = a => { const c = Math.cos(a), n = Math.sin(a); return [c, 0, -n, 0, 0, 1, 0, 0, n, 0, c, 0, 0, 0, 0, 1]; };
+function lookAt(e, c, u) { const f = norm(sub(c, e)), r = norm(cross(f, u)), t = cross(r, f);
+  return [r[0], t[0], -f[0], 0, r[1], t[1], -f[1], 0, r[2], t[2], -f[2], 0, -dot(r, e), -dot(t, e), dot(f, e), 1]; }
+function persp(fovy, asp, n, f) { const t = 1 / Math.tan(fovy / 2);
+  return [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
+
+// ---------------------------------------------------------------------------
+// Mesh building (flat-shaded triangles with explicit normals)
+// ---------------------------------------------------------------------------
+class Mesh {
+  constructor() { this.d = []; }
+  tri(a, b, c, n, col) { for (const p of [a, b, c]) this.d.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2]); }
+  quad(a, b, c, d, n, col) { this.tri(a, b, c, n, col); this.tri(a, c, d, n, col); }
+  box(x0, x1, y0, y1, z0, z1, col) {
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col);
+    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [0, 0, -1], col);
+    this.quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0], col);
+    this.quad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [-1, 0, 0], col);
+    this.quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0], col);
+    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], col);
+    return this;
+  }
+  cylZ(cx, cy, r, z0, z1, col, n = 20) {
+    for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * i / n, b = 2 * Math.PI * (i + 1) / n, m = (a + b) / 2;
+      const p = [cx + r * Math.cos(a), cy + r * Math.sin(a)], q = [cx + r * Math.cos(b), cy + r * Math.sin(b)];
+      this.quad([p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1], [Math.cos(m), Math.sin(m), 0], col);
+      this.tri([cx, cy, z1], [p[0], p[1], z1], [q[0], q[1], z1], [0, 0, 1], col);
+      this.tri([cx, cy, z0], [p[0], p[1], z0], [q[0], q[1], z0], [0, 0, -1], col);
+    }
+    return this;
+  }
+  cylY(cx, cz, r, y0, y1, col, n = 28) {
+    for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * i / n, b = 2 * Math.PI * (i + 1) / n, m = (a + b) / 2;
+      const p = [cx + r * Math.cos(a), cz + r * Math.sin(a)], q = [cx + r * Math.cos(b), cz + r * Math.sin(b)];
+      this.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], [Math.cos(m), 0, Math.sin(m)], col);
+      this.tri([cx, y1, cz], [p[0], y1, p[1]], [q[0], y1, q[1]], [0, 1, 0], col);
+      this.tri([cx, y0, cz], [p[0], y0, p[1]], [q[0], y0, q[1]], [0, -1, 0], col);
+    }
+    return this;
+  }
+}
+const C = { orange: [0.92, 0.47, 0.14], blue: [0.18, 0.43, 0.71], dark: [0.15, 0.15, 0.17], tyre: [0.11, 0.11, 0.12],
+  hub: [0.62, 0.63, 0.66], steel: [0.66, 0.67, 0.70], batt: [0.24, 0.43, 0.75], pcbG: [0.08, 0.43, 0.24], pcbK: [0.10, 0.10, 0.12],
+  table: [0.94, 0.94, 0.93], edge: [0.80, 0.80, 0.79], grid: [0.80, 0.80, 0.80], trailA: [0.957, 0.447, 0.188], trailB: [0.145, 0.490, 0.878] };
+
+// Tractor: origin on the ground under the drive-axle midpoint, x forward, y left, z up.
+const tractor = new Mesh()
+  .box(-22, 65, -30, 30, 12, 15, C.orange)                       // chassis plate
+  .box(-22, 65, -30, 30, 34, 37, C.orange)                       // deck
+  .cylZ(-18, 24, 4, 15, 34, C.orange).cylZ(-18, -24, 4, 15, 34, C.orange)
+  .cylZ(58, 24, 4, 15, 34, C.orange).cylZ(58, -24, 4, 15, 34, C.orange)
+  .box(-6, 6, 5, 30, 15, 25, C.steel).box(-6, 6, -30, -5, 15, 25, C.steel)        // motors
+  .box(6.1, 13, 15, 27, 15, 25, C.orange).box(-13, -6.1, 15, 27, 15, 25, C.orange)
+  .box(6.1, 13, -27, -15, 15, 25, C.orange).box(-13, -6.1, -27, -15, 15, 25, C.orange)
+  .cylY(0, 20, 1.5, -32, 32, C.steel, 10)                         // motor shafts
+  .box(14.2, 49.2, -12.5, 12.5, 15, 21, C.batt)                   // battery
+  .box(49, 61, -10, 10, 3.7, 12, C.dark).cylZ(55, 0, 4.75, 0, 4, C.steel, 16)     // ball caster
+  .cylZ(0, 0, 8, 37, 43, C.orange, 24)                            // hitch socket boss
+  .cylZ(8.4, 11.2, 3, 37, 47, C.orange, 14).cylZ(8.4, -11.2, 3, 37, 47, C.orange, 14)   // stop pegs
+  .box(14.7, 35, -6.35, 6.35, 36.2, 37.8, C.pcbG)                 // motor driver
+  .box(40.2, 61.2, -8.9, 8.9, 36.2, 37.6, C.pcbK).box(54.7, 62.2, -4.5, 4.5, 37.6, 40.6, C.steel);   // MCU + USB
+
+// Trailer: origin at the hitch axis on the ground, x forward (the trailer extends to -x).
+const trailer = new Mesh()
+  .box(-120, -50, -30, 30, 12, 14.5, C.blue)
+  .box(-52.5, -50, -30, 30, 14.5, 30, C.blue).box(-120, -117.5, -30, 30, 14.5, 30, C.blue)
+  .box(-117.5, -52.5, 27.5, 30, 14.5, 30, C.blue).box(-117.5, -52.5, -30, -27.5, 14.5, 30, C.blue)
+  .box(-59.5, -52.5, -5, 5, 14.5, 47, C.dark).box(-52.5, 7, -5, 5, 43, 47, C.dark)   // gooseneck
+  .cylY(-95, 20, 4, 30, 31.5, C.blue, 12).cylY(-95, 20, 4, -31.5, -30, C.blue, 12);     // axle thrust bosses
+
+// Wheel: centred on its own axis so it can spin; a light bar on each face shows rotation.
+const wheel = new Mesh().cylY(0, 0, 20, -3.5, 3.5, C.tyre)
+  .box(-15, 15, 3.5, 4.0, -3, 3, C.hub).box(-3, 3, 3.5, 4.0, -15, 15, C.hub)
+  .box(-15, 15, -4.0, -3.5, -3, 3, C.hub).box(-3, 3, -4.0, -3.5, -15, 15, C.hub);
+
+const table = new Mesh().box(-P.tableX, P.tableX, -P.tableY, P.tableY, -18, 0, C.table);
+// darker rim so the table edge reads clearly
+table.box(-P.tableX, P.tableX, -P.tableY, -P.tableY + 0.01, -18, 0, C.edge);
+const grid = new Mesh();
+(function () { const h = 0.35, z = 0.3, n = [0, 0, 1];
+  for (let x = -P.tableX; x <= P.tableX; x += 100) grid.quad([x - h, -P.tableY, z], [x + h, -P.tableY, z], [x + h, P.tableY, z], [x - h, P.tableY, z], n, C.grid);
+  for (let y = -P.tableY; y <= P.tableY; y += 100) grid.quad([-P.tableX, y - h, z], [P.tableX, y - h, z], [P.tableX, y + h, z], [-P.tableX, y + h, z], n, C.grid);
+})();
+
+// ---------------------------------------------------------------------------
+// WebGL
+// ---------------------------------------------------------------------------
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl", { antialias: true });
+let prog, loc, bufs = {};
+function initGL() {
+  const vs = `attribute vec3 aP, aN, aC; uniform mat4 uVP, uM; uniform vec3 uL; uniform vec4 uFlat; varying vec3 vC;
+    void main() { vec4 w = uM * vec4(aP, 1.0); vec3 n = normalize((uM * vec4(aN, 0.0)).xyz);
+      float d = 0.52 + 0.48 * max(dot(n, uL), 0.0); vC = mix(aC * d, uFlat.rgb, uFlat.a); gl_Position = uVP * w; }`;
+  const fs = `precision mediump float; varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }`;
+  const mk = (t, src) => { const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; };
+  prog = gl.createProgram(); gl.attachShader(prog, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  loc = { aP: gl.getAttribLocation(prog, "aP"), aN: gl.getAttribLocation(prog, "aN"), aC: gl.getAttribLocation(prog, "aC"),
+    uVP: gl.getUniformLocation(prog, "uVP"), uM: gl.getUniformLocation(prog, "uM"),
+    uL: gl.getUniformLocation(prog, "uL"), uFlat: gl.getUniformLocation(prog, "uFlat") };
+  for (const [k, m] of Object.entries({ tractor, trailer, wheel, table, grid })) {
+    bufs[k] = { b: gl.createBuffer(), n: m.d.length / 9 };
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs[k].b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.d), gl.STATIC_DRAW);
+  }
+  bufs.trail = { b: gl.createBuffer(), n: 0 };
+  gl.enable(gl.DEPTH_TEST); gl.clearColor(0.875, 0.89, 0.91, 1);
+}
+function draw(buf, M, flat) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.b);
+  for (const [a, o] of [[loc.aP, 0], [loc.aN, 12], [loc.aC, 24]]) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 36, o); }
+  gl.uniformMatrix4fv(loc.uM, false, new Float32Array(M));
+  gl.uniform4fv(loc.uFlat, flat || [0, 0, 0, 0]);
+  gl.drawArrays(gl.TRIANGLES, 0, buf.n);
+}
+
+// Paths of the two axle midpoints, drawn as thin ribbons on the table.
+const trailA = [], trailB = [];
+function pushTrail(tr, x, y) { const n = tr.length; if (!n || Math.hypot(x - tr[n - 1][0], y - tr[n - 1][1]) > 3) { tr.push([x, y]); if (n > 5000) tr.shift(); } }
+function ribbon(out, tr, col, z) { const h = 1.3, nz = [0, 0, 1];
+  for (let i = 1; i < tr.length; i++) { const a = tr[i - 1], b = tr[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    const px = -dy / l * h, py = dx / l * h;
+    out.quad([a[0] - px, a[1] - py, z], [b[0] - px, b[1] - py, z], [b[0] + px, b[1] + py, z], [a[0] + px, a[1] + py, z], nz, col); } }
+
+// Camera
+const cam = { az: -2.2, el: 0.62, dist: 900, follow: false, tx: 0, ty: 0 };
+let drag = null;
+canvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointermove", e => { if (!drag) return;
+  cam.az -= (e.clientX - drag[0]) * 0.006; cam.el = clamp(cam.el + (e.clientY - drag[1]) * 0.005, 0.12, 1.55); drag = [e.clientX, e.clientY]; });
+for (const ev of ["pointerup", "pointercancel"]) canvas.addEventListener(ev, () => { drag = null; });
+canvas.addEventListener("wheel", e => { cam.dist = clamp(cam.dist * Math.exp(e.deltaY * 0.001), 180, 2400); e.preventDefault(); }, { passive: false });
+document.getElementById("bDemo").onclick = () => { if (!demo.on) reset(); setDemo(!demo.on); };
+document.getElementById("bFollow").onclick = e => { cam.follow = !cam.follow; e.target.classList.toggle("on", cam.follow); if (cam.follow) cam.dist = Math.min(cam.dist, 520); };
+document.getElementById("bTop").onclick = () => { cam.el = 1.55; cam.az = -Math.PI / 2; };
+document.getElementById("bReset").onclick = () => { reset(); setDemo(false); };
+
+const LIGHT = norm([0.35, -0.45, 0.82]);
+const SHADOW = [1, 0, 0, 0, 0, 1, 0, 0, -LIGHT[0] / LIGHT[2], -LIGHT[1] / LIGHT[2], 0, 0, 0, 0, 0.15, 1];
+const SHADE = [0.74, 0.74, 0.74, 1];
+
+function render() {
+  const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const k = cam.follow ? 0.12 : 0.08, gx = cam.follow ? s.x : 0, gy = cam.follow ? s.y : 0;
+  cam.tx += (gx - cam.tx) * k; cam.ty += (gy - cam.ty) * k;
+  const tgt = [cam.tx, cam.ty, 15], ce = Math.cos(cam.el);
+  const eye = [tgt[0] + cam.dist * ce * Math.cos(cam.az), tgt[1] + cam.dist * ce * Math.sin(cam.az), tgt[2] + cam.dist * Math.sin(cam.el)];
+  const VP = mul(persp(0.6, w / h, 20, 6000), lookAt(eye, tgt, [0, 0, 1]));
+  gl.uniformMatrix4fv(loc.uVP, false, new Float32Array(VP)); gl.uniform3fv(loc.uL, LIGHT);
+
+  const I = trans(0, 0, 0);
+  const Mt = mul(trans(s.x, s.y, 0), rotZ(s.th)), Mr = mul(trans(s.x, s.y, 0), rotZ(s.tht));
+  const b = P.track / 2;
+  const wheels = [mul(Mt, mul(trans(0, b, 20), rotY(s.spin[0]))), mul(Mt, mul(trans(0, -b, 20), rotY(s.spin[1]))),
+                  mul(Mr, mul(trans(-P.L, b, 20), rotY(s.spin[2]))), mul(Mr, mul(trans(-P.L, -b, 20), rotY(s.spin[3])))];
+
+  draw(bufs.table, I);
+  gl.disable(gl.DEPTH_TEST);                 // decals that lie on the table top
+  draw(bufs.grid, I, [C.grid[0], C.grid[1], C.grid[2], 1]);
+  draw(bufs.tractor, mul(SHADOW, Mt), SHADE); draw(bufs.trailer, mul(SHADOW, Mr), SHADE);
+  for (const W of wheels) draw(bufs.wheel, mul(SHADOW, W), SHADE);
+  const tm = new Mesh(); ribbon(tm, trailB, C.trailB, 0.5); ribbon(tm, trailA, C.trailA, 0.6);
+  if (tm.d.length) { bufs.trail.n = tm.d.length / 9; gl.bindBuffer(gl.ARRAY_BUFFER, bufs.trail.b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tm.d), gl.DYNAMIC_DRAW);
+    draw(bufs.trail, I, [0, 0, 0, 0]); }
+  gl.enable(gl.DEPTH_TEST);
+  draw(bufs.tractor, Mt); draw(bufs.trailer, Mr);
+  for (const W of wheels) draw(bufs.wheel, W);
+}
+
+// ---------------------------------------------------------------------------
+// HUD + main loop
+// ---------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+function hud() {
+  const deg = s.phi * 180 / Math.PI;
+  $("phi").textContent = (deg >= 0 ? "+" : "−") + Math.abs(deg).toFixed(1) + "°";
+  $("needle").style.left = (50 + 50 * clamp(deg / P.stopDeg, -1, 1)) + "%";
+  $("cnt").textContent = Math.round(((deg % 360) + 360) % 360 / 360 * 4096) % 4096 + " / 4096";
+  $("spd").textContent = Math.round(s.v) + " mm/s";
+  $("yaw").textContent = Math.round(s.w * 180 / Math.PI) + " °/s";
+  $("mode").textContent = demo.on ? "demo" : "manual";
+  $("warn").textContent = s.atStop ? "Hitch at the ±92° stop" : (s.edge ? "Table edge: drive away from it" : "");
+}
+let last = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+  const n = 4;                                          // sub-steps keep the integration tight
+  for (let i = 0; i < n; i++) { const [v, w] = demo.on ? demoCmd(dt / n) : manualCmd(); step(dt / n, v, w); }
+  pushTrail(trailA, s.x, s.y);
+  pushTrail(trailB, s.x - P.L * Math.cos(s.tht), s.y - P.L * Math.sin(s.tht));
+  render(); hud(); requestAnimationFrame(frame);
+}
+reset();
+window.sim = { s, P, step, reset, cam, demo, setDemo, demoCmd };     // for the console and for tests
+if (!gl) { $("err").style.display = "block"; }
+else { initGL(); requestAnimationFrame(frame); }
+</script>
+</body>
+</html>

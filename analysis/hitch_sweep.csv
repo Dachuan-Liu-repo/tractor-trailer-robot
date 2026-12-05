@@ -1,0 +1,29 @@
+hitch_angle_deg,clash,bed_to_tractor_clearance_mm
+-93,stop contact,10.1158
+-92,none,10.399
+-90,none,11.0
+-85,none,9.5843
+-80,none,8.4628
+-75,none,7.6442
+-70,none,7.1345
+-65,none,6.9418
+-60,none,7.0556
+-55,none,7.4868
+-50,none,8.2282
+-45,none,9.2743
+-30,none,14.1491
+-15,none,21.6162
+-10,none,24.0755
+0,none,28.0
+15,none,21.6162
+30,none,14.1491
+45,none,9.2743
+55,none,7.4868
+60,none,7.0556
+65,none,6.9418
+70,none,7.1345
+75,none,7.6442
+85,none,9.5843
+90,none,11.0
+92,none,10.399
+93,stop contact,10.1158
